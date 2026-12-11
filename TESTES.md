@@ -1,41 +1,44 @@
-# Testes da API de Chamados — Atividade 3
+# Registro de testes — Atividade 4 (CRUD persistido em SQLite)
 
-Testes executados manualmente pela Swagger UI (`/apidocs/`), com o servidor rodando no GitHub Codespaces.
+- **Ferramenta:** Swagger UI (`/apidocs/`)
+- **Ambiente:** GitHub Codespaces (URL encaminhada da porta 5000)
+- **Data:** 11/12/2026 (horários em GMT, conforme o cabeçalho `date` das respostas)
+- **Inicialização do banco:** `uv run flask --app app init-db` → "Banco de dados inicializado."
+- **Execução da API:** `uv run flask --app app run --host=0.0.0.0 --port=5000`
+- **Reiniciar a API** = parar o servidor com `Ctrl+C` e executar de novo o comando acima.
 
-- **Data:** 01/12/2026
-- **Comando do servidor:** `uv run flask --app app run --host=0.0.0.0 --port=5000`
-- **Estado inicial:** servidor reiniciado antes do Teste 1 (lista vazia)
+> Os IDs abaixo são os devolvidos pela API (não se presumiu que a numeração começa em 1).
+> Chamado A = ID **1**. Chamado B = ID **2**. Chamado C = ID **3** (criado para registrar o 204 do DELETE).
 
 ## Resumo
 
 | # | Operação | Esperado | Observado | Resultado |
 |---|----------|----------|-----------|-----------|
-| 1 | `GET /chamados` | 200 e `[]` | 200 e `[]` | ✅ Sucesso |
-| 2 | `POST /chamados` (2x) | 201 nos dois, IDs distintos, status `aberto` | 201 / id 1 e 201 / id 2, status `aberto` | ✅ Sucesso |
-| 3 | `GET /chamados` | 200 com os dois chamados | 200 com id 1 e id 2 | ✅ Sucesso |
-| 4 | `GET /chamados/1` e `/chamados/2` | 200 com os dados de cada um | 200 nos dois, dados corretos | ✅ Sucesso |
-| 5 | `PUT /chamados/1` | 200, mesmo ID, campos atualizados | 200, id 1, campos atualizados | ✅ Sucesso |
-| 6 | `GET /chamados/1` e `/chamados/2` | 1 atualizado, 2 sem alteração | 1 atualizado, 2 sem alteração | ✅ Sucesso |
-| 7 | `DELETE /chamados/1` | 204 sem corpo | 204 sem corpo | ✅ Sucesso |
-| 8 | `GET /chamados/1` | 404 e mensagem de erro | 404 e `{"mensagem": "Chamado não encontrado"}` | ✅ Sucesso |
-| 9 | `GET /chamados` | 200 só com o chamado 2 | 200 só com o chamado 2 | ✅ Sucesso |
-| 10 | `PUT` e `DELETE /chamados/999` | 404 nos dois, registros sem alteração | 404 nos dois; lista inalterada | ✅ Sucesso |
+| 1 | GET /chamados (início) | 200, `[]` | 200, `[]` | Sucesso |
+| 2 | POST /chamados (chamado A) | 201, ID gerado, status `aberto` | 201, id 1, status `aberto` | Sucesso |
+| 3 | POST /chamados (chamado B) | 201, ID diferente do A | 201, id 2, status `aberto` | Sucesso |
+| 4 | **Reiniciar API** → GET /chamados/1 | 200, dados do A | 200, dados do A | Sucesso |
+| 5 | PUT /chamados/1 | 200, mesmo ID, campos novos | 200, id 1, campos atualizados | Sucesso |
+| 6 | **Reiniciar API** → GET /chamados/1 | 200, dados atualizados | 200, status `em andamento` | Sucesso |
+| 7 | GET /chamados/2 | 200, B sem alteração | 200, B igual ao cadastro | Sucesso |
+| 8 | DELETE /chamados/1 e DELETE /chamados/3 | 204, sem corpo | 204, sem corpo | Sucesso |
+| 9 | **Reiniciar API** → GET /chamados/1 | 404, `Chamado não encontrado` | 404, `Chamado não encontrado` | Sucesso |
+| 10 | GET /chamados | 200, só o B | 200, só o id 2 | Sucesso |
+| 11 | GET /chamados/999999 | 404 | 404 | Sucesso |
+| 12 | PUT /chamados/999999 | 404 | 404 | Sucesso |
+| 13 | DELETE /chamados/999999 | 404 | 404 | Sucesso |
+| 14 | POST /chamados com título vazio | 400 | 400 | Sucesso |
 
 ## Detalhamento
 
-### Teste 1 — Listar sem registros
-- **Operação:** `GET /chamados`
-- **Esperado:** status 200 e lista vazia
-- **Observado:** status **200**
-```json
-[]
-```
-- **Resultado:** ✅ Sucesso
+### 1. Listar no início — 18:42:31
+- **Requisição:** `GET /chamados`
+- **Esperado:** 200 com `[]` (banco recém-criado)
+- **Observado:** 200 — `[]`
+- **Resultado:** Sucesso
 
-### Teste 2 — Cadastrar dois chamados
-- **Operação:** `POST /chamados` (duas vezes)
-
-**Primeiro cadastro — JSON enviado:**
+### 2. Cadastrar chamado A — 18:44:19
+- **Requisição:** `POST /chamados`
 ```json
 {
   "titulo": "Computador não liga",
@@ -44,7 +47,8 @@ Testes executados manualmente pela Swagger UI (`/apidocs/`), com o servidor roda
   "prioridade": "alta"
 }
 ```
-**Observado:** status **201**
+- **Esperado:** 201, ID gerado pelo banco, `status: "aberto"`
+- **Observado:** 201
 ```json
 {
   "descricao": "O computador da sala 3 não liga após queda de energia.",
@@ -55,8 +59,10 @@ Testes executados manualmente pela Swagger UI (`/apidocs/`), com o servidor roda
   "titulo": "Computador não liga"
 }
 ```
+- **Resultado:** Sucesso
 
-**Segundo cadastro — JSON enviado:**
+### 3. Cadastrar chamado B — 18:45:34
+- **Requisição:** `POST /chamados`
 ```json
 {
   "titulo": "Impressora sem toner",
@@ -65,7 +71,8 @@ Testes executados manualmente pela Swagger UI (`/apidocs/`), com o servidor roda
   "prioridade": "média"
 }
 ```
-**Observado:** status **201**
+- **Esperado:** 201, ID diferente do chamado A
+- **Observado:** 201
 ```json
 {
   "descricao": "A impressora do setor financeiro está sem toner.",
@@ -76,77 +83,27 @@ Testes executados manualmente pela Swagger UI (`/apidocs/`), com o servidor roda
   "titulo": "Impressora sem toner"
 }
 ```
-- **Esperado:** 201 nos dois, IDs distintos e status inicial `aberto`
-- **Resultado:** ✅ Sucesso
+- **Resultado:** Sucesso
 
-### Teste 3 — Listar os chamados cadastrados
-- **Operação:** `GET /chamados`
-- **Esperado:** status 200 com os dois chamados
-- **Observado:** status **200**
-```json
-[
-  {
-    "descricao": "O computador da sala 3 não liga após queda de energia.",
-    "id": 1,
-    "prioridade": "alta",
-    "solicitante": "Maria Silva",
-    "status": "aberto",
-    "titulo": "Computador não liga"
-  },
-  {
-    "descricao": "A impressora do setor financeiro está sem toner.",
-    "id": 2,
-    "prioridade": "média",
-    "solicitante": "João Pereira",
-    "status": "aberto",
-    "titulo": "Impressora sem toner"
-  }
-]
-```
-- **Resultado:** ✅ Sucesso
+### 4. Persistência do cadastro — 18:47:13
+- **Ação:** API reiniciada (`Ctrl+C` e novo `flask run`), depois `GET /chamados/1`
+- **Esperado:** 200 com os dados cadastrados no passo 2
+- **Observado:** 200 — mesmos dados do passo 2 (id 1, "Computador não liga", status `aberto`)
+- **Resultado:** Sucesso
 
-### Teste 4 — Consultar cada chamado pelo ID
-- **Operação:** `GET /chamados/1`
-- **Observado:** status **200**
-```json
-{
-  "descricao": "O computador da sala 3 não liga após queda de energia.",
-  "id": 1,
-  "prioridade": "alta",
-  "solicitante": "Maria Silva",
-  "status": "aberto",
-  "titulo": "Computador não liga"
-}
-```
-- **Operação:** `GET /chamados/2`
-- **Observado:** status **200**
-```json
-{
-  "descricao": "A impressora do setor financeiro está sem toner.",
-  "id": 2,
-  "prioridade": "média",
-  "solicitante": "João Pereira",
-  "status": "aberto",
-  "titulo": "Impressora sem toner"
-}
-```
-- **Esperado:** 200 e os dados correspondentes a cada ID
-- **Resultado:** ✅ Sucesso
-
-### Teste 5 — Atualizar o primeiro chamado
-- **Operação:** `PUT /chamados/1`
-- **JSON enviado:**
+### 5. Atualizar chamado A — 18:48:01
+- **Requisição:** `PUT /chamados/1`
 ```json
 {
   "titulo": "Computador não liga (atualizado)",
   "descricao": "Fonte de alimentação com defeito.",
   "solicitante": "Maria Silva",
-  "status": "em andamento",
-  "prioridade": "média"
+  "prioridade": "média",
+  "status": "em andamento"
 }
 ```
-- **Esperado:** status 200, mesmo ID e campos atualizados
-- **Observado:** status **200**
+- **Esperado:** 200, mesmo ID, campos atualizados
+- **Observado:** 200
 ```json
 {
   "descricao": "Fonte de alimentação com defeito.",
@@ -157,57 +114,45 @@ Testes executados manualmente pela Swagger UI (`/apidocs/`), com o servidor roda
   "titulo": "Computador não liga (atualizado)"
 }
 ```
-- **Resultado:** ✅ Sucesso
+- **Resultado:** Sucesso
 
-### Teste 6 — Consultar os dois chamados após a atualização
-- **Operação:** `GET /chamados/1`
-- **Observado:** status **200**, com os dados atualizados no Teste 5
+### 6. Persistência da atualização — 18:55:10
+- **Ação:** API reiniciada, depois `GET /chamados/1`
+- **Esperado:** 200 com os dados do passo 5
+- **Observado:** 200 — título "Computador não liga (atualizado)", status `em andamento`, prioridade `média`
+- **Resultado:** Sucesso
+
+### 7. Outro registro não foi alterado — 18:55:31
+- **Requisição:** `GET /chamados/2`
+- **Esperado:** 200 com os mesmos dados do passo 3
+- **Observado:** 200 — "Impressora sem toner", status `aberto`, idêntico ao cadastro
+- **Resultado:** Sucesso
+
+### 8. Excluir chamados
+- **8a.** `DELETE /chamados/1` — exclusão executada; a resposta não ficou registrada na tela porque a página foi recarregada para o passo 9. A exclusão está comprovada pelo 404 do passo 9.
+- **8b.** Para registrar a resposta do DELETE, foi cadastrado o chamado C e excluído em seguida:
+  - `POST /chamados` — 19:01:27 → 201, **id 3** (o banco não reaproveitou o id 1 excluído, efeito do `AUTOINCREMENT`)
 ```json
 {
-  "descricao": "Fonte de alimentação com defeito.",
-  "id": 1,
-  "prioridade": "média",
-  "solicitante": "Maria Silva",
-  "status": "em andamento",
-  "titulo": "Computador não liga (atualizado)"
+  "titulo": "Teclado com defeito",
+  "descricao": "Teclas do teclado da recepção não respondem.",
+  "solicitante": "Ana Souza",
+  "prioridade": "baixa"
 }
 ```
-- **Operação:** `GET /chamados/2`
-- **Observado:** status **200**, sem alteração
-```json
-{
-  "descricao": "A impressora do setor financeiro está sem toner.",
-  "id": 2,
-  "prioridade": "média",
-  "solicitante": "João Pereira",
-  "status": "aberto",
-  "titulo": "Impressora sem toner"
-}
-```
-- **Esperado:** chamado 1 atualizado e chamado 2 inalterado
-- **Resultado:** ✅ Sucesso
+  - `DELETE /chamados/3` — 19:02:01 → **204, sem corpo**
+- **Resultado:** Sucesso
 
-### Teste 7 — Excluir o primeiro chamado
-- **Operação:** `DELETE /chamados/1`
-- **Esperado:** status 204, sem corpo na resposta
-- **Observado:** status **204**, sem Response body
-- **Resultado:** ✅ Sucesso
+### 9. Persistência da exclusão — 18:58:43
+- **Ação:** API reiniciada, depois `GET /chamados/1`
+- **Esperado:** 404 com `{"mensagem": "Chamado não encontrado"}`
+- **Observado:** 404 — `{"mensagem": "Chamado não encontrado"}`
+- **Resultado:** Sucesso
 
-### Teste 8 — Consultar o chamado excluído
-- **Operação:** `GET /chamados/1`
-- **Esperado:** status 404 e mensagem de erro
-- **Observado:** status **404**
-```json
-{
-  "mensagem": "Chamado não encontrado"
-}
-```
-- **Resultado:** ✅ Sucesso
-
-### Teste 9 — Listar após a exclusão
-- **Operação:** `GET /chamados`
-- **Esperado:** status 200 apenas com o chamado 2
-- **Observado:** status **200**
+### 10. Exclusão não afetou os demais — 19:03:04
+- **Requisição:** `GET /chamados`
+- **Esperado:** 200, apenas o chamado B, sem alteração
+- **Observado:** 200
 ```json
 [
   {
@@ -220,29 +165,39 @@ Testes executados manualmente pela Swagger UI (`/apidocs/`), com o servidor roda
   }
 ]
 ```
-- **Resultado:** ✅ Sucesso
+- **Resultado:** Sucesso
 
-### Teste 10 — Atualizar e excluir um ID inexistente
-- **Operação:** `PUT /chamados/999` (com o mesmo JSON do Teste 5)
-- **Observado:** status **404**
+### 11. Consultar ID inexistente — 19:04:02
+- **Requisição:** `GET /chamados/999999`
+- **Observado:** 404 — `{"mensagem": "Chamado não encontrado"}`
+- **Resultado:** Sucesso
+
+### 12. Atualizar ID inexistente — 19:06:05
+- **Requisição:** `PUT /chamados/999999` (mesmo JSON do passo 5)
+- **Observado:** 404 — `{"mensagem": "Chamado não encontrado"}`
+- **Resultado:** Sucesso
+
+### 13. Excluir ID inexistente — 19:07:11
+- **Requisição:** `DELETE /chamados/999999`
+- **Observado:** 404 — `{"mensagem": "Chamado não encontrado"}`
+- **Resultado:** Sucesso
+
+### 14. Validação de campo vazio — 19:07:40
+- **Requisição:** `POST /chamados`
 ```json
 {
-  "mensagem": "Chamado não encontrado"
+  "titulo": "",
+  "descricao": "Teste de validação",
+  "solicitante": "Maria Silva",
+  "prioridade": "baixa"
 }
 ```
-- **Operação:** `DELETE /chamados/999`
-- **Observado:** status **404**
-```json
-{
-  "mensagem": "Chamado não encontrado"
-}
-```
-- **Conferência:** `GET /chamados` retornou status **200** apenas com o chamado 2, sem alteração.
-- **Esperado:** 404 nas duas operações, sem alterar os registros existentes
-- **Resultado:** ✅ Sucesso
+- **Esperado:** 400 indicando o campo vazio
+- **Observado:** 400 — `{"mensagem": "Campos obrigatórios ausentes ou vazios: titulo"}`
+- **Resultado:** Sucesso
 
-## Falhas encontradas e correções
+## Falhas e observações
 
-Na primeira execução, o primeiro `POST` do Teste 2 não chegou a ser enviado (faltou clicar em **Execute**), e o segundo chamado foi criado com `id` 1. A execução foi descartada.
-
-Antes de repetir os testes, a documentação do código `400` no `POST` e no `PUT` foi corrigida: o exemplo mostrava `"Chamado não encontrado"` (mensagem do 404) e passou a mostrar `"Envie um JSON válido no corpo da requisição"`, que é a mensagem realmente devolvida pela API. O servidor foi reiniciado e os 10 testes foram refeitos do início, todos com sucesso.
+- Nenhuma falha da API.
+- Às 18:41:17 a primeira requisição retornou **401** sem corpo. O erro veio do encaminhamento de porta do Codespaces (cabeçalhos `server: Kestrel` / `tunnels-prod`), não do Flask: a sessão do navegador não estava autenticada no túnel. Após recarregar a página, a mesma requisição retornou 200 (passo 1).
+- Às 18:54:30 o `PUT /chamados/1` foi executado novamente por engano, com o mesmo JSON do passo 5; a resposta foi idêntica (200). Isso não alterou os dados, e a persistência foi verificada em seguida com `GET` (passo 6).
