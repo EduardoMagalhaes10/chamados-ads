@@ -4,6 +4,13 @@ from flask import Flask, request
 from flasgger import Swagger
 
 from db import get_db, init_app
+from validacao_dados import (
+    CAMPOS_CADASTRO,
+    CAMPOS_EDICAO,
+    PRIORIDADES,
+    STATUS,
+    validar_dados,
+)
 
 # criando a aplicação flask, ou seja, nossa API
 app = Flask(__name__)
@@ -13,66 +20,99 @@ app.json.ensure_ascii = False  # acentos corretos no JSON
 Path(app.instance_path).mkdir(parents=True, exist_ok=True)
 # colocar o nome dessa pasta + arquivo de bd no config["DATABASE"]
 app.config["DATABASE"] = str(Path(app.instance_path) / "chamados.sqlite")
+
 # iniciar a nossa aplicação registrando o banco de dados
 init_app(app)
 
 # criar a interface da documentação da nossa API
-template = {
-    "swagger": "2.0",
-    "info": {
-        "title": "API de Chamados",
-        "description": "API de chamados de suporte com persistência em SQLite.",
-        "version": "2.0.0",
-    },
-    "definitions": {
-        "Chamado": {
-            "type": "object",
-            "properties": {
-                "id": {"type": "integer", "example": 1},
-                "titulo": {"type": "string", "example": "Computador não liga"},
-                "descricao": {"type": "string", "example": "O computador da sala 3 não liga."},
-                "solicitante": {"type": "string", "example": "Maria Silva"},
-                "prioridade": {"type": "string", "example": "alta"},
-                "status": {"type": "string", "example": "aberto"},
+swagger = Swagger(
+    app,
+    template={
+        "swagger": "2.0",
+        "info": {
+            "title": "API de Chamados",
+            "version": "3.0.0",
+            "description": "API de chamados de suporte com SQLite e validação de entradas (ADS0021).",
+        },
+        "definitions": {
+            "Chamado": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer", "example": 1},
+                    "titulo": {"type": "string", "example": "Computador não liga"},
+                    "descricao": {"type": "string", "example": "O computador da sala 3 não liga."},
+                    "solicitante": {"type": "string", "example": "Maria Silva"},
+                    "prioridade": {"type": "string", "enum": list(PRIORIDADES), "example": PRIORIDADES[2]},
+                    "status": {"type": "string", "enum": list(STATUS), "example": STATUS[0]},
+                },
+            },
+            "Cadastro": {
+                "type": "object",
+                "required": list(CAMPOS_CADASTRO),
+                "additionalProperties": False,
+                "properties": {
+                    "titulo": {"type": "string", "minLength": 1, "example": "Computador não liga"},
+                    "descricao": {"type": "string", "minLength": 1, "example": "O computador da sala 3 não liga após queda de energia."},
+                    "solicitante": {"type": "string", "minLength": 1, "example": "Maria Silva"},
+                    "prioridade": {"type": "string", "enum": list(PRIORIDADES), "example": PRIORIDADES[2]},
+                },
+            },
+            "Atualizacao": {
+                "type": "object",
+                "required": list(CAMPOS_EDICAO),
+                "additionalProperties": False,
+                "properties": {
+                    "titulo": {"type": "string", "minLength": 1, "example": "Computador não liga (atualizado)"},
+                    "descricao": {"type": "string", "minLength": 1, "example": "Fonte de alimentação com defeito."},
+                    "solicitante": {"type": "string", "minLength": 1, "example": "Maria Silva"},
+                    "prioridade": {"type": "string", "enum": list(PRIORIDADES), "example": PRIORIDADES[1]},
+                    "status": {"type": "string", "enum": list(STATUS), "example": STATUS[1]},
+                },
+            },
+            "ErroValidacao": {
+                "type": "object",
+                "properties": {
+                    "message": {"type": "string", "example": "Dados inválidos."},
+                    "errors": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                        "example": {
+                            "titulo": "Campo obrigatório",
+                            "prioridade": "Use um dos seguintes valores: baixa, media, alta.",
+                        },
+                    },
+                },
+            },
+            "ErroNaoEncontrado": {
+                "type": "object",
+                "properties": {
+                    "message": {"type": "string", "example": "Chamado não encontrado"},
+                },
             },
         },
-        "Erro": {
-            "type": "object",
-            "properties": {
-                "mensagem": {"type": "string", "example": "Chamado não encontrado"}
-            },
-        },
     },
-}
+)
 
-swagger = Swagger(app, template=template)  # /apidocs/ e /apispec_1.json
-
-CAMPOS_CADASTRO = ("titulo", "descricao", "solicitante", "prioridade")
-CAMPOS_ATUALIZACAO = ("titulo", "descricao", "solicitante", "prioridade", "status")
+COLUNAS = "id, titulo, descricao, solicitante, prioridade, status"
 
 
-def validar_dados(dados, campos):
-    """Retorna uma mensagem de erro ou None se os dados forem válidos."""
-    if not isinstance(dados, dict):
-        return "Envie um JSON válido no corpo da requisição"
-    faltando = [
-        campo for campo in campos
-        if not isinstance(dados.get(campo), str) or not dados.get(campo).strip()
-    ]
-    if faltando:
-        return "Campos obrigatórios ausentes ou vazios: " + ", ".join(faltando)
-    return None
-
-
+# ---------- Funções auxiliares ----------
 def buscar_chamado(chamado_id):
-    """Consulta um chamado no banco pelo ID (retorna None se não existir)."""
-    db = get_db()
-    return db.execute(
-        "SELECT * FROM chamados WHERE id = ?",
-        (chamado_id,),
+    linha = get_db().execute(
+        f"SELECT {COLUNAS} FROM chamados WHERE id = ?", (chamado_id,)
     ).fetchone()
+    return dict(linha) if linha else None
 
 
+def resposta_nao_encontrado():
+    return {"message": "Chamado não encontrado"}, 404
+
+
+def resposta_dados_invalidos(erros):
+    return {"message": "Dados inválidos.", "errors": erros}, 400
+
+
+# ---------- Rotas ----------
 @app.get("/")
 def inicio():
     """Rota inicial da aplicação
@@ -96,7 +136,7 @@ def inicio():
 @app.post("/chamados")
 def create_chamado():
     """Cadastrar um chamado
-    Grava um novo chamado no SQLite. O ID é gerado pelo banco e o status inicial é "aberto".
+    Grava o chamado no banco com status inicial "aberto". O cliente não envia id nem status.
     ---
     tags:
       - Chamados
@@ -107,39 +147,21 @@ def create_chamado():
         in: body
         required: true
         schema:
-          type: object
-          required:
-            - titulo
-            - descricao
-            - solicitante
-            - prioridade
-          properties:
-            titulo:
-              type: string
-              example: Computador não liga
-            descricao:
-              type: string
-              example: O computador da sala 3 não liga após queda de energia.
-            solicitante:
-              type: string
-              example: Maria Silva
-            prioridade:
-              type: string
-              example: alta
+          $ref: '#/definitions/Cadastro'
     responses:
       201:
         description: Chamado criado com sucesso
         schema:
           $ref: '#/definitions/Chamado'
       400:
-        description: JSON inválido ou campos obrigatórios ausentes/vazios
+        description: Dados inválidos (campo ausente, nulo, de tipo incorreto, vazio, não permitido ou com valor fora da lista)
         schema:
-          $ref: '#/definitions/Erro'
+          $ref: '#/definitions/ErroValidacao'
     """
     dados = request.get_json(silent=True)
-    erro = validar_dados(dados, CAMPOS_CADASTRO)
-    if erro:
-        return {"mensagem": erro}, 400
+    erros = validar_dados(dados, CAMPOS_CADASTRO)
+    if erros:
+        return resposta_dados_invalidos(erros)
 
     db = get_db()
     with db:  # confirma (commit) ao sair sem erro; desfaz (rollback) em caso de exceção
@@ -150,18 +172,16 @@ def create_chamado():
                 dados["titulo"].strip(),
                 dados["descricao"].strip(),
                 dados["solicitante"].strip(),
-                dados["prioridade"].strip(),
+                dados["prioridade"],
             ),
         )
-
-    chamado = buscar_chamado(cursor.lastrowid)
-    return dict(chamado), 201
+    return buscar_chamado(cursor.lastrowid), 201
 
 
 @app.get("/chamados")
 def get_chamados():
     """Listar todos os chamados
-    Consulta o banco e retorna um array com os chamados, ordenados pelo ID. Sem registros, retorna [].
+    Consulta o banco e retorna um array com os chamados. Sem registros, retorna [].
     ---
     tags:
       - Chamados
@@ -173,8 +193,7 @@ def get_chamados():
           items:
             $ref: '#/definitions/Chamado'
     """
-    db = get_db()
-    linhas = db.execute("SELECT * FROM chamados ORDER BY id").fetchall()
+    linhas = get_db().execute(f"SELECT {COLUNAS} FROM chamados ORDER BY id").fetchall()
     return [dict(linha) for linha in linhas], 200
 
 
@@ -200,18 +219,18 @@ def get_chamado_by_id(chamado_id):
       404:
         description: Chamado não encontrado
         schema:
-          $ref: '#/definitions/Erro'
+          $ref: '#/definitions/ErroNaoEncontrado'
     """
     chamado = buscar_chamado(chamado_id)
     if chamado is None:
-        return {"mensagem": "Chamado não encontrado"}, 404
-    return dict(chamado), 200
+        return resposta_nao_encontrado()
+    return chamado, 200
 
 
 @app.put("/chamados/<int:chamado_id>")
 def update_chamado(chamado_id):
     """Atualizar um chamado
-    Atualiza título, descrição, solicitante, prioridade e status no banco, preservando o ID.
+    Atualiza titulo, descricao, solicitante, prioridade e status, preservando o ID.
     ---
     tags:
       - Chamados
@@ -228,54 +247,29 @@ def update_chamado(chamado_id):
         in: body
         required: true
         schema:
-          type: object
-          required:
-            - titulo
-            - descricao
-            - solicitante
-            - prioridade
-            - status
-          properties:
-            titulo:
-              type: string
-              example: Computador não liga (atualizado)
-            descricao:
-              type: string
-              example: Fonte de alimentação com defeito.
-            solicitante:
-              type: string
-              example: Maria Silva
-            prioridade:
-              type: string
-              example: média
-            status:
-              type: string
-              example: em andamento
+          $ref: '#/definitions/Atualizacao'
     responses:
       200:
         description: Chamado atualizado com sucesso
         schema:
           $ref: '#/definitions/Chamado'
       400:
-        description: JSON inválido ou campos obrigatórios ausentes/vazios
+        description: Dados inválidos (campo ausente, nulo, de tipo incorreto, vazio, não permitido ou com valor fora da lista)
         schema:
-          $ref: '#/definitions/Erro'
+          $ref: '#/definitions/ErroValidacao'
       404:
         description: Chamado não encontrado
         schema:
-          $ref: '#/definitions/Erro'
+          $ref: '#/definitions/ErroNaoEncontrado'
     """
-    # 1 - Localizar o chamado que o cliente quer editar
     if buscar_chamado(chamado_id) is None:
-        return {"mensagem": "Chamado não encontrado"}, 404
+        return resposta_nao_encontrado()
 
-    # 2 - Validar os dados enviados pelo cliente
     dados = request.get_json(silent=True)
-    erro = validar_dados(dados, CAMPOS_ATUALIZACAO)
-    if erro:
-        return {"mensagem": erro}, 400
+    erros = validar_dados(dados, CAMPOS_EDICAO)
+    if erros:
+        return resposta_dados_invalidos(erros)
 
-    # 3 - Atualizar no banco somente o chamado do ID informado (o id nunca muda)
     db = get_db()
     with db:
         db.execute(
@@ -286,20 +280,18 @@ def update_chamado(chamado_id):
                 dados["titulo"].strip(),
                 dados["descricao"].strip(),
                 dados["solicitante"].strip(),
-                dados["prioridade"].strip(),
-                dados["status"].strip(),
+                dados["prioridade"],
+                dados["status"],
                 chamado_id,
             ),
         )
-
-    # 4 - Retornar o chamado atualizado
-    return dict(buscar_chamado(chamado_id)), 200
+    return buscar_chamado(chamado_id), 200
 
 
 @app.delete("/chamados/<int:chamado_id>")
 def delete_chamado(chamado_id):
     """Excluir um chamado
-    Remove do banco o chamado correspondente ao ID informado. Não retorna corpo.
+    Remove o chamado do banco. Retorna 204 sem corpo.
     ---
     tags:
       - Chamados
@@ -316,10 +308,10 @@ def delete_chamado(chamado_id):
       404:
         description: Chamado não encontrado
         schema:
-          $ref: '#/definitions/Erro'
+          $ref: '#/definitions/ErroNaoEncontrado'
     """
     if buscar_chamado(chamado_id) is None:
-        return {"mensagem": "Chamado não encontrado"}, 404
+        return resposta_nao_encontrado()
 
     db = get_db()
     with db:

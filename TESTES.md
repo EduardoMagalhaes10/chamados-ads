@@ -1,44 +1,49 @@
-# Registro de testes — Atividade 4 (CRUD persistido em SQLite)
+# Testes manuais — Atividade 5: validação de entradas e respostas de erro
 
-- **Ferramenta:** Swagger UI (`/apidocs/`)
-- **Ambiente:** GitHub Codespaces (URL encaminhada da porta 5000)
-- **Data:** 11/12/2026 (horários em GMT, conforme o cabeçalho `date` das respostas)
-- **Inicialização do banco:** `uv run flask --app app init-db` → "Banco de dados inicializado."
-- **Execução da API:** `uv run flask --app app run --host=0.0.0.0 --port=5000`
-- **Reiniciar a API** = parar o servidor com `Ctrl+C` e executar de novo o comando acima.
+- **Data da execução:** 15/12/2026 (horários do cabeçalho `date`, em GMT)
+- **Ambiente:** GitHub Codespaces, Swagger UI em `/apidocs/`
+- **Preparação:** banco limpo antes da sequência
 
-> Os IDs abaixo são os devolvidos pela API (não se presumiu que a numeração começa em 1).
-> Chamado A = ID **1**. Chamado B = ID **2**. Chamado C = ID **3** (criado para registrar o 204 do DELETE).
+```bash
+rm -f instance/chamados.sqlite
+uv run flask --app app init-db
+uv run flask --app app run --host=0.0.0.0 --port=5000
+```
+
+- **ID usado nos testes:** `ID_A = 1` (ID devolvido pela API no teste 1)
+- **ID inexistente:** `999999`
 
 ## Resumo
 
-| # | Operação | Esperado | Observado | Resultado |
-|---|----------|----------|-----------|-----------|
-| 1 | GET /chamados (início) | 200, `[]` | 200, `[]` | Sucesso |
-| 2 | POST /chamados (chamado A) | 201, ID gerado, status `aberto` | 201, id 1, status `aberto` | Sucesso |
-| 3 | POST /chamados (chamado B) | 201, ID diferente do A | 201, id 2, status `aberto` | Sucesso |
-| 4 | **Reiniciar API** → GET /chamados/1 | 200, dados do A | 200, dados do A | Sucesso |
-| 5 | PUT /chamados/1 | 200, mesmo ID, campos novos | 200, id 1, campos atualizados | Sucesso |
-| 6 | **Reiniciar API** → GET /chamados/1 | 200, dados atualizados | 200, status `em andamento` | Sucesso |
-| 7 | GET /chamados/2 | 200, B sem alteração | 200, B igual ao cadastro | Sucesso |
-| 8 | DELETE /chamados/1 e DELETE /chamados/3 | 204, sem corpo | 204, sem corpo | Sucesso |
-| 9 | **Reiniciar API** → GET /chamados/1 | 404, `Chamado não encontrado` | 404, `Chamado não encontrado` | Sucesso |
-| 10 | GET /chamados | 200, só o B | 200, só o id 2 | Sucesso |
-| 11 | GET /chamados/999999 | 404 | 404 | Sucesso |
-| 12 | PUT /chamados/999999 | 404 | 404 | Sucesso |
-| 13 | DELETE /chamados/999999 | 404 | 404 | Sucesso |
-| 14 | POST /chamados com título vazio | 400 | 400 | Sucesso |
+| # | Requisição | Esperado | Observado | Resultado |
+|---|------------|----------|-----------|-----------|
+| 1 | POST /chamados (válido) | 201, ID gerado, status `aberto` | 201, `id: 1`, `status: aberto` | Sucesso |
+| 2 | POST sem `titulo` | 400, `titulo: Campo obrigatório` | 400, `titulo: Campo obrigatório` | Sucesso |
+| 3 | POST com `titulo: null` | 400, `titulo: O valor não pode ser nulo` | 400, igual ao esperado | Sucesso |
+| 4 | POST com `titulo: 123` | 400, `titulo: O campo deve ser do tipo string` | 400, igual ao esperado | Sucesso |
+| 5 | POST com `descricao` só com espaços | 400, `descricao: O campo não pode estar vazio` | 400, igual ao esperado | Sucesso |
+| 6 | POST com `id` extra | 400, `id: Campo não permitido nesta operação` | 400, igual ao esperado | Sucesso |
+| 7 | POST com `prioridade: urgente` | 400, erro de prioridade | 400, igual ao esperado | Sucesso |
+| 8 | POST com `prioridade: Alta` | 400, erro de prioridade | 400, igual ao esperado | Sucesso |
+| 9 | POST com vários erros | 400, erros em 5 campos | 400, erros nos 5 campos | Sucesso |
+| 10 | GET /chamados | 200, só o chamado 1 | 200, só o chamado 1 | Sucesso |
+| 11 | PUT /chamados/1 (válido) | 200, mesmo ID, dados novos | 200, `id: 1`, dados novos | Sucesso |
+| 12 | PUT /chamados/1 com `status: resolvido` | 400, erro de status | 400, igual ao esperado | Sucesso |
+| 13 | PUT /chamados/1 sem `status` | 400, `status: Campo obrigatório` | 400, igual ao esperado | Sucesso |
+| 14 | PUT /chamados/1 com vários erros | 400, erros em 4 campos | 400, erros nos 4 campos | Sucesso |
+| 15 | GET /chamados/1 | 200, dados do teste 11 | 200, dados do teste 11 | Sucesso |
+| 16 | GET /chamados/999999 | 404, `message: Chamado não encontrado` | 404, `message: Chamado não encontrado` | Sucesso |
+| 17 | PUT /chamados/999999 | 404, `message: Chamado não encontrado` | 404, `message: Chamado não encontrado` | Sucesso |
+| 18 | DELETE /chamados/999999 | 404, `message: Chamado não encontrado` | 404, `message: Chamado não encontrado` | Sucesso |
+| 19 | DELETE /chamados/1 | 204, sem corpo | 204, sem corpo | Sucesso |
+| 20 | GET /chamados/1 | 404, `message: Chamado não encontrado` | 404, `message: Chamado não encontrado` | Sucesso |
 
 ## Detalhamento
 
-### 1. Listar no início — 18:42:31
-- **Requisição:** `GET /chamados`
-- **Esperado:** 200 com `[]` (banco recém-criado)
-- **Observado:** 200 — `[]`
-- **Resultado:** Sucesso
+### Parte 1 — Cadastro (POST /chamados)
 
-### 2. Cadastrar chamado A — 18:44:19
-- **Requisição:** `POST /chamados`
+#### Teste 1 — Cadastro válido (12:01:57)
+
 ```json
 {
   "titulo": "Computador não liga",
@@ -47,8 +52,10 @@
   "prioridade": "alta"
 }
 ```
-- **Esperado:** 201, ID gerado pelo banco, `status: "aberto"`
+
+- **Esperado:** 201, ID gerado pelo banco e `status` `aberto`.
 - **Observado:** 201
+
 ```json
 {
   "descricao": "O computador da sala 3 não liga após queda de energia.",
@@ -59,145 +66,388 @@
   "titulo": "Computador não liga"
 }
 ```
+
 - **Resultado:** Sucesso
 
-### 3. Cadastrar chamado B — 18:45:34
-- **Requisição:** `POST /chamados`
+#### Teste 2 — Campo obrigatório ausente (12:02:52)
+
 ```json
 {
-  "titulo": "Impressora sem toner",
-  "descricao": "A impressora do setor financeiro está sem toner.",
-  "solicitante": "João Pereira",
-  "prioridade": "média"
+  "descricao": "O computador da sala 3 não liga.",
+  "solicitante": "Maria Silva",
+  "prioridade": "alta"
 }
 ```
-- **Esperado:** 201, ID diferente do chamado A
-- **Observado:** 201
+
+- **Esperado:** 400, erro em `titulo`.
+- **Observado:** 400
+
 ```json
 {
-  "descricao": "A impressora do setor financeiro está sem toner.",
-  "id": 2,
-  "prioridade": "média",
-  "solicitante": "João Pereira",
-  "status": "aberto",
-  "titulo": "Impressora sem toner"
+  "errors": { "titulo": "Campo obrigatório" },
+  "message": "Dados inválidos."
 }
 ```
+
 - **Resultado:** Sucesso
 
-### 4. Persistência do cadastro — 18:47:13
-- **Ação:** API reiniciada (`Ctrl+C` e novo `flask run`), depois `GET /chamados/1`
-- **Esperado:** 200 com os dados cadastrados no passo 2
-- **Observado:** 200 — mesmos dados do passo 2 (id 1, "Computador não liga", status `aberto`)
+#### Teste 3 — Campo nulo (12:03:15)
+
+```json
+{
+  "titulo": null,
+  "descricao": "O computador da sala 3 não liga.",
+  "solicitante": "Maria Silva",
+  "prioridade": "alta"
+}
+```
+
+- **Esperado:** 400, erro de valor nulo em `titulo`.
+- **Observado:** 400
+
+```json
+{
+  "errors": { "titulo": "O valor não pode ser nulo" },
+  "message": "Dados inválidos."
+}
+```
+
 - **Resultado:** Sucesso
 
-### 5. Atualizar chamado A — 18:48:01
-- **Requisição:** `PUT /chamados/1`
+#### Teste 4 — Tipo incorreto (12:03:38)
+
+```json
+{
+  "titulo": 123,
+  "descricao": "O computador da sala 3 não liga.",
+  "solicitante": "Maria Silva",
+  "prioridade": "alta"
+}
+```
+
+- **Esperado:** 400, erro de tipo em `titulo`.
+- **Observado:** 400
+
+```json
+{
+  "errors": { "titulo": "O campo deve ser do tipo string" },
+  "message": "Dados inválidos."
+}
+```
+
+- **Resultado:** Sucesso
+
+#### Teste 5 — Texto só com espaços (12:06:22)
+
+```json
+{
+  "titulo": "Computador não liga",
+  "descricao": "   ",
+  "solicitante": "Maria Silva",
+  "prioridade": "alta"
+}
+```
+
+- **Esperado:** 400, erro de texto vazio em `descricao`.
+- **Observado:** 400
+
+```json
+{
+  "errors": { "descricao": "O campo não pode estar vazio" },
+  "message": "Dados inválidos."
+}
+```
+
+- **Resultado:** Sucesso
+
+#### Teste 6 — Campo extra `id` (12:06:40)
+
+```json
+{
+  "id": 99,
+  "titulo": "Computador não liga",
+  "descricao": "O computador da sala 3 não liga.",
+  "solicitante": "Maria Silva",
+  "prioridade": "alta"
+}
+```
+
+- **Esperado:** 400, `id` recusado.
+- **Observado:** 400
+
+```json
+{
+  "errors": { "id": "Campo não permitido nesta operação" },
+  "message": "Dados inválidos."
+}
+```
+
+- **Resultado:** Sucesso
+
+#### Teste 7 — Prioridade inválida (12:06:59)
+
+```json
+{
+  "titulo": "Computador não liga",
+  "descricao": "O computador da sala 3 não liga.",
+  "solicitante": "Maria Silva",
+  "prioridade": "urgente"
+}
+```
+
+- **Esperado:** 400, erro em `prioridade`.
+- **Observado:** 400
+
+```json
+{
+  "errors": { "prioridade": "Use um dos seguintes valores: baixa, media, alta." },
+  "message": "Dados inválidos."
+}
+```
+
+- **Resultado:** Sucesso
+
+#### Teste 8 — Prioridade com grafia errada (12:07:24)
+
+Mesmo JSON do teste 7, com `"prioridade": "Alta"`.
+
+- **Esperado:** 400, erro em `prioridade` (maiúscula recusada).
+- **Observado:** 400
+
+```json
+{
+  "errors": { "prioridade": "Use um dos seguintes valores: baixa, media, alta." },
+  "message": "Dados inválidos."
+}
+```
+
+- **Resultado:** Sucesso
+
+#### Teste 9 — Vários erros ao mesmo tempo (12:07:44)
+
+```json
+{
+  "titulo": "",
+  "solicitante": 5,
+  "prioridade": "urgente",
+  "status": "aberto"
+}
+```
+
+- **Esperado:** 400, erros em `descricao`, `titulo`, `solicitante`, `prioridade` e `status`.
+- **Observado:** 400
+
+```json
+{
+  "errors": {
+    "descricao": "Campo obrigatório",
+    "prioridade": "Use um dos seguintes valores: baixa, media, alta.",
+    "solicitante": "O campo deve ser do tipo string",
+    "status": "Campo não permitido nesta operação",
+    "titulo": "O campo não pode estar vazio"
+  },
+  "message": "Dados inválidos."
+}
+```
+
+- **Resultado:** Sucesso
+
+### Parte 2 — Cadastros recusados não gravaram nada
+
+#### Teste 10 — GET /chamados (12:08:10)
+
+- **Esperado:** 200, somente o chamado do teste 1.
+- **Observado:** 200
+
+```json
+[
+  {
+    "descricao": "O computador da sala 3 não liga após queda de energia.",
+    "id": 1,
+    "prioridade": "alta",
+    "solicitante": "Maria Silva",
+    "status": "aberto",
+    "titulo": "Computador não liga"
+  }
+]
+```
+
+- **Resultado:** Sucesso. Os POST recusados (testes 2 a 9) não criaram registros.
+
+### Parte 3 — Atualização (PUT /chamados/1)
+
+#### Teste 11 — Atualização válida (12:08:48)
+
 ```json
 {
   "titulo": "Computador não liga (atualizado)",
   "descricao": "Fonte de alimentação com defeito.",
   "solicitante": "Maria Silva",
-  "prioridade": "média",
-  "status": "em andamento"
+  "prioridade": "media",
+  "status": "em_andamento"
 }
 ```
-- **Esperado:** 200, mesmo ID, campos atualizados
+
+- **Esperado:** 200, mesmo ID e dados atualizados.
 - **Observado:** 200
+
 ```json
 {
   "descricao": "Fonte de alimentação com defeito.",
   "id": 1,
-  "prioridade": "média",
+  "prioridade": "media",
   "solicitante": "Maria Silva",
-  "status": "em andamento",
+  "status": "em_andamento",
   "titulo": "Computador não liga (atualizado)"
 }
 ```
+
 - **Resultado:** Sucesso
 
-### 6. Persistência da atualização — 18:55:10
-- **Ação:** API reiniciada, depois `GET /chamados/1`
-- **Esperado:** 200 com os dados do passo 5
-- **Observado:** 200 — título "Computador não liga (atualizado)", status `em andamento`, prioridade `média`
-- **Resultado:** Sucesso
+#### Teste 12 — Status inválido (12:09:15)
 
-### 7. Outro registro não foi alterado — 18:55:31
-- **Requisição:** `GET /chamados/2`
-- **Esperado:** 200 com os mesmos dados do passo 3
-- **Observado:** 200 — "Impressora sem toner", status `aberto`, idêntico ao cadastro
-- **Resultado:** Sucesso
+Mesmo JSON do teste 11, com `"status": "resolvido"`.
 
-### 8. Excluir chamados
-- **8a.** `DELETE /chamados/1` — exclusão executada; a resposta não ficou registrada na tela porque a página foi recarregada para o passo 9. A exclusão está comprovada pelo 404 do passo 9.
-- **8b.** Para registrar a resposta do DELETE, foi cadastrado o chamado C e excluído em seguida:
-  - `POST /chamados` — 19:01:27 → 201, **id 3** (o banco não reaproveitou o id 1 excluído, efeito do `AUTOINCREMENT`)
+- **Esperado:** 400, erro em `status`.
+- **Observado:** 400
+
 ```json
 {
-  "titulo": "Teclado com defeito",
-  "descricao": "Teclas do teclado da recepção não respondem.",
-  "solicitante": "Ana Souza",
-  "prioridade": "baixa"
+  "errors": { "status": "Use um dos seguintes valores: aberto, em_andamento, fechado." },
+  "message": "Dados inválidos."
 }
 ```
-  - `DELETE /chamados/3` — 19:02:01 → **204, sem corpo**
+
 - **Resultado:** Sucesso
 
-### 9. Persistência da exclusão — 18:58:43
-- **Ação:** API reiniciada, depois `GET /chamados/1`
-- **Esperado:** 404 com `{"mensagem": "Chamado não encontrado"}`
-- **Observado:** 404 — `{"mensagem": "Chamado não encontrado"}`
-- **Resultado:** Sucesso
+#### Teste 13 — Sem o campo `status` (12:09:43)
 
-### 10. Exclusão não afetou os demais — 19:03:04
-- **Requisição:** `GET /chamados`
-- **Esperado:** 200, apenas o chamado B, sem alteração
-- **Observado:** 200
-```json
-[
-  {
-    "descricao": "A impressora do setor financeiro está sem toner.",
-    "id": 2,
-    "prioridade": "média",
-    "solicitante": "João Pereira",
-    "status": "aberto",
-    "titulo": "Impressora sem toner"
-  }
-]
-```
-- **Resultado:** Sucesso
-
-### 11. Consultar ID inexistente — 19:04:02
-- **Requisição:** `GET /chamados/999999`
-- **Observado:** 404 — `{"mensagem": "Chamado não encontrado"}`
-- **Resultado:** Sucesso
-
-### 12. Atualizar ID inexistente — 19:06:05
-- **Requisição:** `PUT /chamados/999999` (mesmo JSON do passo 5)
-- **Observado:** 404 — `{"mensagem": "Chamado não encontrado"}`
-- **Resultado:** Sucesso
-
-### 13. Excluir ID inexistente — 19:07:11
-- **Requisição:** `DELETE /chamados/999999`
-- **Observado:** 404 — `{"mensagem": "Chamado não encontrado"}`
-- **Resultado:** Sucesso
-
-### 14. Validação de campo vazio — 19:07:40
-- **Requisição:** `POST /chamados`
 ```json
 {
-  "titulo": "",
-  "descricao": "Teste de validação",
+  "titulo": "Computador não liga (atualizado)",
+  "descricao": "Fonte de alimentação com defeito.",
   "solicitante": "Maria Silva",
-  "prioridade": "baixa"
+  "prioridade": "media"
 }
 ```
-- **Esperado:** 400 indicando o campo vazio
-- **Observado:** 400 — `{"mensagem": "Campos obrigatórios ausentes ou vazios: titulo"}`
+
+- **Esperado:** 400, `status` obrigatório.
+- **Observado:** 400
+
+```json
+{
+  "errors": { "status": "Campo obrigatório" },
+  "message": "Dados inválidos."
+}
+```
+
 - **Resultado:** Sucesso
 
-## Falhas e observações
+#### Teste 14 — Vários erros (12:10:02)
 
-- Nenhuma falha da API.
-- Às 18:41:17 a primeira requisição retornou **401** sem corpo. O erro veio do encaminhamento de porta do Codespaces (cabeçalhos `server: Kestrel` / `tunnels-prod`), não do Flask: a sessão do navegador não estava autenticada no túnel. Após recarregar a página, a mesma requisição retornou 200 (passo 1).
-- Às 18:54:30 o `PUT /chamados/1` foi executado novamente por engano, com o mesmo JSON do passo 5; a resposta foi idêntica (200). Isso não alterou os dados, e a persistência foi verificada em seguida com `GET` (passo 6).
+```json
+{
+  "titulo": null,
+  "descricao": "",
+  "solicitante": "Maria Silva",
+  "prioridade": "Baixa",
+  "status": "resolvido"
+}
+```
+
+- **Esperado:** 400, erros em `titulo`, `descricao`, `prioridade` e `status` (sem `solicitante`).
+- **Observado:** 400
+
+```json
+{
+  "errors": {
+    "descricao": "O campo não pode estar vazio",
+    "prioridade": "Use um dos seguintes valores: baixa, media, alta.",
+    "status": "Use um dos seguintes valores: aberto, em_andamento, fechado.",
+    "titulo": "O valor não pode ser nulo"
+  },
+  "message": "Dados inválidos."
+}
+```
+
+- **Resultado:** Sucesso
+
+### Parte 4 — PUT recusado não alterou o registro
+
+#### Teste 15 — GET /chamados/1 (12:10:26)
+
+- **Esperado:** 200, com os dados do teste 11.
+- **Observado:** 200
+
+```json
+{
+  "descricao": "Fonte de alimentação com defeito.",
+  "id": 1,
+  "prioridade": "media",
+  "solicitante": "Maria Silva",
+  "status": "em_andamento",
+  "titulo": "Computador não liga (atualizado)"
+}
+```
+
+- **Resultado:** Sucesso. Os PUT recusados (testes 12 a 14) não alteraram o chamado.
+
+### Parte 5 — ID inexistente (999999)
+
+#### Teste 16 — GET /chamados/999999 (12:11:12)
+
+- **Esperado:** 404, `{"message": "Chamado não encontrado"}`.
+- **Observado:** 404
+
+```json
+{ "message": "Chamado não encontrado" }
+```
+
+- **Resultado:** Sucesso
+
+#### Teste 17 — PUT /chamados/999999 (12:11:35)
+
+JSON enviado: o mesmo do teste 11.
+
+- **Esperado:** 404, `{"message": "Chamado não encontrado"}`.
+- **Observado:** 404
+
+```json
+{ "message": "Chamado não encontrado" }
+```
+
+- **Resultado:** Sucesso
+
+#### Teste 18 — DELETE /chamados/999999 (12:12:25)
+
+- **Esperado:** 404, `{"message": "Chamado não encontrado"}`.
+- **Observado:** 404
+
+```json
+{ "message": "Chamado não encontrado" }
+```
+
+- **Resultado:** Sucesso
+
+### Parte 6 — Exclusão
+
+#### Teste 19 — DELETE /chamados/1 (12:18:04)
+
+- **Esperado:** 204, sem corpo.
+- **Observado:** 204, sem Response body
+- **Resultado:** Sucesso
+
+#### Teste 20 — GET /chamados/1 (12:18:46)
+
+- **Esperado:** 404, `{"message": "Chamado não encontrado"}`.
+- **Observado:** 404
+
+```json
+{ "message": "Chamado não encontrado" }
+```
+
+- **Resultado:** Sucesso. A exclusão do teste 19 foi gravada no banco.
+
+## Falhas e correções
+
+Nenhuma. Os 20 testes passaram na primeira execução.
